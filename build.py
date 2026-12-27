@@ -1,6 +1,6 @@
 
 #!/usr/bin/env python3
-"""FAMILY TV - Public IPTV playlist builder."""
+"""FAMILY TV - Automatic public IPTV playlist builder."""
 
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -37,7 +37,6 @@ def download(url):
         url,
         headers={"User-Agent": "FAMILY-TV/1.0"}
     )
-
     with urlopen(request, timeout=TIMEOUT) as response:
         return response.read().decode("utf-8-sig", errors="replace")
 
@@ -60,25 +59,25 @@ def parse_playlist(content):
     return channels
 
 
-def get_name(extinf):
+def channel_name(extinf):
     match = re.search(r",\s*(.+)$", extinf)
-    return match.group(1).strip() if match else ""
+    return match.group(1).strip() if match else "Unknown"
 
 
-def set_category(extinf, category):
-    safe_category = category.replace('"', "")
-    
-    if re.search(r'group-title="[^"]*"', extinf):
+def assign_category(extinf, category):
+    category = category.replace('"', "")
+
+    if 'group-title="' in extinf:
         return re.sub(
             r'group-title="[^"]*"',
-            f'group-title="{safe_category}"',
+            f'group-title="{category}"',
             extinf,
             count=1
         )
 
     return extinf.replace(
         ",",
-        f' group-title="{safe_category}",',
+        f' group-title="{category}",',
         1
     )
 
@@ -90,16 +89,17 @@ def organize_channels(channels, category):
         key = url.strip().lower()
 
         if key not in unique:
-            unique[key] = (set_category(extinf, category), url)
+            unique[key] = (
+                assign_category(extinf, category),
+                url.strip()
+            )
 
     result = list(unique.values())
 
-    # Put Samira TV first when it exists in the Algeria source.
     if "ALGERIA" in category:
         result.sort(
             key=lambda item: (
-                "samira" not in get_name(item[0]).casefold(),
-                get_name(item[0]).casefold()
+                "samira" not in channel_name(item[0]).casefold()
             )
         )
 
@@ -112,7 +112,7 @@ def build():
     successful = 0
 
     for category, source_url in SOURCES:
-        print(f"\nDownloading: {category}")
+        print(f"\nDownloading {category}...")
 
         try:
             content = download(source_url)
@@ -120,10 +120,8 @@ def build():
             channels = organize_channels(channels, category)
 
             if not channels:
-                print("WARNING: No channels. Skipping.")
+                print("WARNING: Empty source. Skipping.")
                 continue
-
-            output.append(f"\n# {category}")
 
             for extinf, stream_url in channels:
                 output.extend([extinf, stream_url])
@@ -135,26 +133,25 @@ def build():
             print(f"SUCCESS: {count} channels")
 
             if "ALGERIA" in category:
-                samira = [
-                    item for item in channels
-                    if "samira" in get_name(item[0]).casefold()
-                ]
-
+                found = any(
+                    "samira" in channel_name(item[0]).casefold()
+                    for item in channels
+                )
                 print(
-                    "Samira TV found and prioritized."
-                    if samira else
-                    "Samira TV not found in this source."
+                    "Samira TV prioritized."
+                    if found else
+                    "Samira TV not found; no URL invented."
                 )
 
         except (URLError, HTTPError, TimeoutError, OSError) as error:
-            print(f"DOWNLOAD ERROR: {error}")
+            print(f"ERROR: {error}")
 
     if successful < MIN_SUCCESSFUL_CATEGORIES:
-        print("\nBUILD FAILED: Not enough successful categories.")
+        print("\nBUILD FAILED: Too few successful categories.")
         return False
 
     if total < MIN_TOTAL_CHANNELS:
-        print("\nBUILD FAILED: Not enough channels.")
+        print("\nBUILD FAILED: Too few channels.")
         return False
 
     temporary = OUTPUT_FILE.with_suffix(".m3u.tmp")
@@ -164,21 +161,18 @@ def build():
             "\n".join(output) + "\n",
             encoding="utf-8"
         )
-
-        # Preserve the previous playlist until the new one is ready.
         temporary.replace(OUTPUT_FILE)
 
     except OSError as error:
         print(f"FILE ERROR: {error}")
         return False
 
-    print("\n" + "=" * 42)
-    print("       FAMILY TV BUILD SUCCESS")
-    print("=" * 42)
+    print("\n" + "=" * 40)
+    print("FAMILY TV BUILD SUCCESS")
     print(f"Categories: {successful}/12")
     print(f"Total channels: {total}")
-    print(f"Playlist: {OUTPUT_FILE}")
-    print("=" * 42)
+    print(f"Output: {OUTPUT_FILE}")
+    print("=" * 40)
 
     return True
 
