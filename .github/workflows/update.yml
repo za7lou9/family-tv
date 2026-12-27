@@ -4,7 +4,6 @@ name: FAMILY TV - Automatic Updates
 on:
   schedule:
     - cron: "0 */12 * * *"
-
   workflow_dispatch:
 
 permissions:
@@ -31,15 +30,18 @@ jobs:
       - name: Build FAMILY TV playlist
         run: python build.py
 
-      - name: Commit updated playlist
+      - name: Publish playlist
         run: |
+          test -s playlist.m3u
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if ! git diff --quiet -- playlist.m3u; then
-            git add playlist.m3u
+          git add playlist.m3u
+
+          if ! git diff --cached --quiet; then
             git commit -m "Update FAMILY TV playlist"
             git push
           else
-            echo "Playlist unchanged. No commit needed."
+            echo "Playlist unchanged."
           fi
