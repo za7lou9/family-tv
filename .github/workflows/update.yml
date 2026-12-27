@@ -1,0 +1,45 @@
+
+name: FAMILY TV - Automatic Updates
+
+on:
+  schedule:
+    - cron: "0 */12 * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: family-tv-update
+  cancel-in-progress: false
+
+jobs:
+  build-playlist:
+    name: Build IPTV Playlist
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build FAMILY TV playlist
+        run: python build.py
+
+      - name: Commit updated playlist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --quiet -- playlist.m3u; then
+            git add playlist.m3u
+            git commit -m "Update FAMILY TV playlist"
+            git push
+          else
+            echo "Playlist unchanged. No commit needed."
+          fi
